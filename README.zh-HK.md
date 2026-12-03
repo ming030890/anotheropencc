@@ -1,5 +1,9 @@
 # anotheropencc
 
+[![crates.io](https://img.shields.io/crates/v/anotheropencc.svg)](https://crates.io/crates/anotheropencc)
+[![PyPI](https://img.shields.io/pypi/v/anotheropencc.svg)](https://pypi.org/project/anotheropencc/)
+[![npm](https://img.shields.io/npm/v/anotheropencc.svg)](https://www.npmjs.com/package/anotheropencc)
+
 [English](README.md) | **繁體中文（香港）**
 
 **唔好再將啱嘅廣東話轉錯做錯嘅繁體字。**
@@ -61,25 +65,43 @@
 
 ## 快速開始
 
+### Rust
+
 ```bash
-cd rust && RUSTFLAGS="-C target-cpu=native" cargo build --release
-printf "冲唔冲凉\n佢系咪已经 send 咗 email\n" | ./target/release/anotheropencc ../models/anotheropencc.aocc
-printf "乾隆皇帝去過江南，呢間房好乾淨\n" | ./target/release/anotheropencc ../models/anotheropencc.aocc --hk2s
+cargo add anotheropencc --features bundled-model
 ```
+
+```rust
+use anotheropencc::Converter;
+
+let conv = Converter::bundled();
+assert_eq!(conv.s2hk("冲唔冲凉"), "沖唔沖涼");
+assert_eq!(conv.hk2s("乾隆皇帝去過江南，呢間房好乾淨"), "乾隆皇帝去过江南，呢间房好干净");
+```
+
+亦可以用 `mmap` 零拷貝載入外部 `.aocc` 模型（唔使將 2.18 MB 模型打包入執行檔）：
 
 ```rust
 use anotheropencc::{Converter, MmapFile};
 
 let mmap = MmapFile::open("models/anotheropencc.aocc")?;
 let conv = Converter::from_bytes(mmap.as_bytes())?;
-assert_eq!(conv.s2hk("冲唔冲凉"), "沖唔沖涼");
-assert_eq!(conv.hk2s("乾隆皇帝去過江南，呢間房好乾淨"), "乾隆皇帝去过江南，呢间房好干净");
 ```
 
-**Python**（透過 `ctypes` 零依賴調用，批次吞吐量達 `20.8M 字/秒` `s2hk`／`40.9M 字/秒` `hk2s`，見 [`python/`](python/)）：
+CLI（由原始碼編譯）：
 
 ```bash
-pip install -e python/
+cd rust && RUSTFLAGS="-C target-cpu=native" cargo build --release
+printf "冲唔冲凉\n佢系咪已经 send 咗 email\n" | ./target/release/anotheropencc ../models/anotheropencc.aocc
+printf "乾隆皇帝去過江南，呢間房好乾淨\n" | ./target/release/anotheropencc ../models/anotheropencc.aocc --hk2s
+```
+
+### Python
+
+透過 `ctypes` 零依賴調用（預編譯 wheel 已內置原生 Rust 函式庫同 `anotheropencc.aocc` 模型；批次吞吐量達 `20.8M 字/秒` `s2hk`／`40.9M 字/秒` `hk2s`，見 [`python/`](python/)）：
+
+```bash
+pip install anotheropencc
 ```
 
 ```python
@@ -92,13 +114,20 @@ with Converter() as conv:
     conv.convert_jsonl("in.jsonl", "out.jsonl", fields=["text", "response"])
 ```
 
-**TypeScript / JavaScript**（支援 Node.js、Bun、Deno 同瀏覽器，零依賴，見 [`ts/`](ts/)）：
+### TypeScript / JavaScript
+
+支援 Node.js、Bun、Deno 同瀏覽器，零依賴並內置 `anotheropencc.aocc`（見 [`ts/`](ts/)）：
+
+```bash
+npm install anotheropencc
+```
 
 ```ts
 import fs from "node:fs";
-import { AoccConverter } from "./ts/src/index.ts";
+import { AoccConverter } from "anotheropencc";
 
-const conv = AoccConverter.fromBytes(fs.readFileSync("models/anotheropencc.aocc"));
+const modelUrl = new URL(import.meta.resolve("anotheropencc/model"));
+const conv = AoccConverter.fromBytes(fs.readFileSync(modelUrl));
 console.log(conv.s2hk("冲唔冲凉")); // 沖唔沖涼
 console.log(conv.hk2s("乾隆皇帝去過江南，呢間房好乾淨")); // 乾隆皇帝去过江南，呢间房好干净
 ```

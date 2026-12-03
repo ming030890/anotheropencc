@@ -1,15 +1,37 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "anotheropencc"
 version = "0.1.0"
 description = "Fast, lightweight, zero-dependency Python wrapper for anotheropencc (bidirectional Simplified <-> HK Traditional Chinese)"
-readme = "../README.md"
+readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.8"
 dependencies = []
+authors = [
+    { name = "ming030890" },
+]
+keywords = ["chinese", "cantonese", "opencc", "simplified", "traditional", "hong-kong", "nlp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
+    "Topic :: Text Processing :: Linguistic",
+]
+
+[project.urls]
+Homepage = "https://ming030890.github.io/anotheropencc/"
+Repository = "https://github.com/ming030890/anotheropencc"
+Issues = "https://github.com/ming030890/anotheropencc/issues"
 
 [project.scripts]
 anotheropencc-py = "anotheropencc.__main__:main"
@@ -17,3 +39,6 @@ anotheropencc-py = "anotheropencc.__main__:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["anotheropencc*"]
+
+[tool.setuptools.package-data]
+anotheropencc = ["*.dylib", "*.so", "*.dll", "*.aocc"]

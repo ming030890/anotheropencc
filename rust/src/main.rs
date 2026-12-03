@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 use std::time::Instant;
 
+#[cfg(unix)]
 #[repr(C)]
 struct Rusage {
     ru_utime: [i64; 2],
@@ -12,10 +13,12 @@ struct Rusage {
     _pad: [i64; 13],
 }
 
+#[cfg(unix)]
 extern "C" {
     fn getrusage(who: i32, usage: *mut Rusage) -> i32;
 }
 
+#[cfg(unix)]
 fn peak_rss_kb() -> f64 {
     let mut ru = Rusage {
         ru_utime: [0; 2],
@@ -34,6 +37,11 @@ fn peak_rss_kb() -> f64 {
     {
         ru.ru_maxrss as f64
     }
+}
+
+#[cfg(not(unix))]
+fn peak_rss_kb() -> f64 {
+    0.0
 }
 
 fn main() {

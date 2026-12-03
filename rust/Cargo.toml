@@ -2,10 +2,27 @@
 name = "anotheropencc"
 version = "0.1.0"
 edition = "2021"
+description = "Ultra-lightweight, zero-dependency, mmap-friendly bidirectional Simplified <-> Hong Kong Traditional Chinese (Cantonese) neural converter"
+license = "MIT"
+repository = "https://github.com/ming030890/anotheropencc"
+homepage = "https://ming030890.github.io/anotheropencc/"
+readme = "../README.md"
+keywords = ["chinese", "cantonese", "opencc", "simplified", "traditional"]
+categories = ["text-processing", "localization"]
+include = [
+    "src/**",
+    "build.rs",
+    "models/anotheropencc.aocc",
+    "Cargo.toml",
+]
 
 [lib]
 name = "anotheropencc"
 crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+bundled-model = []
 
 # Zero external dependencies! Pure Rust + POSIX mmap.
 [dependencies]

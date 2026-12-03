@@ -1,7 +1,7 @@
 {
   "name": "anotheropencc",
   "version": "0.1.0",
-  "description": "Zero-dependency, context-aware Simplified to Hong Kong Traditional Chinese (Cantonese) converter in TypeScript",
+  "description": "Zero-dependency, context-aware bidirectional Simplified <-> Hong Kong Traditional Chinese (Cantonese) converter in TypeScript",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -9,11 +9,13 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./model": "./models/anotheropencc.aocc"
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "models/anotheropencc.aocc"
   ],
   "scripts": {
     "build": "tsc",
@@ -28,13 +30,21 @@
     "simplified",
     "zh-hk",
     "s2hk",
+    "hk2s",
     "nlp"
   ],
   "license": "MIT",
+  "homepage": "https://ming030890.github.io/anotheropencc/",
   "repository": {
     "type": "git",
     "url": "https://github.com/ming030890/anotheropencc.git",
     "directory": "ts"
+  },
+  "bugs": {
+    "url": "https://github.com/ming030890/anotheropencc/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "devDependencies": {
     "typescript": "^5.7.0"

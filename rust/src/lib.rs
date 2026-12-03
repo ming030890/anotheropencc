@@ -8,6 +8,7 @@
 
 use std::fs::File;
 use std::io;
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
 use std::slice;
@@ -31,15 +32,20 @@ pub enum Direction {
     Hk2S = 1,
 }
 
-/// Minimal zero-dependency read-only POSIX mmap wrapper.
+/// Minimal zero-dependency read-only memory-mapped file wrapper (POSIX `mmap` on Unix,
+/// aligned heap buffer fallback on non-Unix platforms such as Windows).
+#[cfg(unix)]
 pub struct MmapFile {
     ptr: *mut u8,
     len: usize,
 }
 
+#[cfg(unix)]
 unsafe impl Send for MmapFile {}
+#[cfg(unix)]
 unsafe impl Sync for MmapFile {}
 
+#[cfg(unix)]
 extern "C" {
     fn mmap(
         addr: *mut u8,
@@ -52,10 +58,14 @@ extern "C" {
     fn munmap(addr: *mut u8, len: usize) -> i32;
 }
 
+#[cfg(unix)]
 const PROT_READ: i32 = 1;
+#[cfg(unix)]
 const MAP_PRIVATE: i32 = 2;
+#[cfg(unix)]
 const MAP_FAILED: *mut u8 = !0usize as *mut u8;
 
+#[cfg(unix)]
 impl MmapFile {
     pub fn open<P: AsRef<Path>>(path: P) -> io::Result<Self> {
         let file = File::open(path)?;
@@ -85,11 +95,42 @@ impl MmapFile {
     }
 }
 
+#[cfg(unix)]
 impl Drop for MmapFile {
     fn drop(&mut self) {
         unsafe {
             let _ = munmap(self.ptr, self.len);
         }
+    }
+}
+
+#[cfg(not(unix))]
+pub struct MmapFile {
+    // 8-byte aligned heap storage so cast_slice::<u16|u32|f32> is always properly aligned,
+    // and moving MmapFile keeps the buffer pointer stable (for FFI AoccHandle).
+    buf: Box<[u64]>,
+    len: usize,
+}
+
+#[cfg(not(unix))]
+impl MmapFile {
+    pub fn open<P: AsRef<Path>>(path: P) -> io::Result<Self> {
+        use std::io::Read;
+        let mut file = File::open(path)?;
+        let len = file.metadata()?.len() as usize;
+        if len < 256 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "file too small"));
+        }
+        let words = (len + 7) / 8;
+        let mut buf = vec![0u64; words].into_boxed_slice();
+        let byte_slice = unsafe { slice::from_raw_parts_mut(buf.as_mut_ptr() as *mut u8, len) };
+        file.read_exact(byte_slice)?;
+        Ok(Self { buf, len })
+    }
+
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        unsafe { slice::from_raw_parts(self.buf.as_ptr() as *const u8, self.len) }
     }
 }
 
@@ -881,5 +922,41 @@ impl<'a> Converter<'a> {
 
     pub fn convert(&self, input: &str) -> String {
         self.s2hk(input)
+    }
+}
+
+#[cfg(feature = "bundled-model")]
+#[repr(C, align(64))]
+struct AlignedModel<T: ?Sized>(T);
+
+#[cfg(feature = "bundled-model")]
+static BUNDLED_MODEL: &AlignedModel<[u8]> =
+    &AlignedModel(*include_bytes!(env!("AOCC_BUNDLED_MODEL_PATH")));
+
+#[cfg(feature = "bundled-model")]
+impl Converter<'static> {
+    /// Load the bundled `anotheropencc.aocc` model embedded in the crate.
+    ///
+    /// Requires the `bundled-model` Cargo feature.
+    pub fn bundled() -> Self {
+        Self::from_bytes(&BUNDLED_MODEL.0).expect("bundled AOCC04 model is valid")
+    }
+}
+
+#[cfg(all(test, feature = "bundled-model"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_s2hk_and_hk2s() {
+        let conv = Converter::bundled();
+        assert_eq!(conv.s2hk("冲唔冲凉"), "沖唔沖涼");
+        assert_eq!(conv.s2hk("干唔干净"), "乾唔乾淨");
+        assert_eq!(conv.s2hk("系唔系呀"), "係唔係呀");
+        assert_eq!(conv.hk2s("皇后像後邊等"), "皇后像后边等");
+        assert_eq!(
+            conv.hk2s("乾隆皇帝去過江南，呢間房好乾淨"),
+            "乾隆皇帝去过江南，呢间房好干净"
+        );
     }
 }

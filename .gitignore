@@ -1,7 +1,15 @@
 # Build artifacts
 rust/target/
+rust/models/
+python/build/
+python/dist/
+python/anotheropencc/*.dylib
+python/anotheropencc/*.so
+python/anotheropencc/*.dll
+python/anotheropencc/*.aocc
 ts/node_modules/
 ts/dist/
+ts/models/
 **/__pycache__/
 *.pyc
 *.egg-info/

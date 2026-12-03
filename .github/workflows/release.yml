@@ -1,0 +1,298 @@
+name: Release (crates.io, PyPI & npm)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and verify packages without publishing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  check-versions:
+    name: Check version tags
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Cargo.toml, pyproject.toml, and package.json versions match tag
+        shell: bash
+        run: |
+          CARGO_VER=$(grep -m1 '^version = ' rust/Cargo.toml | cut -d'"' -f2)
+          PY_VER=$(grep -m1 '^version = ' python/pyproject.toml | cut -d'"' -f2)
+          TS_VER=$(node -p "require('./ts/package.json').version")
+          echo "Cargo.toml version:     $CARGO_VER"
+          echo "pyproject.toml version: $PY_VER"
+          echo "package.json version:   $TS_VER"
+          if [ "$CARGO_VER" != "$PY_VER" ] || [ "$CARGO_VER" != "$TS_VER" ]; then
+            echo "::error::Version mismatch: Cargo=$CARGO_VER, PyPI=$PY_VER, npm=$TS_VER"
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            if [ "$TAG_VER" != "$CARGO_VER" ]; then
+              echo "::error::Tag v$TAG_VER does not match package version $CARGO_VER"
+              exit 1
+            fi
+          fi
+
+  build-wheels-linux:
+    name: Build wheel (${{ matrix.plat }})
+    needs: check-versions
+    runs-on: ${{ matrix.os }}
+    container:
+      image: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            container: quay.io/pypa/manylinux_2_28_x86_64
+            target: x86_64-unknown-linux-gnu
+            plat: manylinux_2_28_x86_64
+          - os: ubuntu-24.04-arm
+            container: quay.io/pypa/manylinux_2_28_aarch64
+            target: aarch64-unknown-linux-gnu
+            plat: manylinux_2_28_aarch64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build Rust cdylib
+        working-directory: rust
+        run: cargo build --release --lib --target ${{ matrix.target }}
+
+      - name: Stage native library and model into Python package
+        run: |
+          cp "rust/target/${{ matrix.target }}/release/libanotheropencc.so" python/anotheropencc/
+          cp models/anotheropencc.aocc python/anotheropencc/
+
+      - name: Build Python wheel
+        env:
+          AOCC_WHEEL_PLAT_NAME: ${{ matrix.plat }}
+        run: |
+          PYTHON=/opt/python/cp312-cp312/bin/python
+          $PYTHON -m pip install --upgrade pip build setuptools wheel
+          $PYTHON -m build --wheel --outdir dist python
+
+      - name: Smoke-test built wheel in isolated environment
+        run: |
+          PYTHON=/opt/python/cp312-cp312/bin/python
+          $PYTHON -m venv /tmp/test-venv
+          /tmp/test-venv/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/test-venv/bin/python -c '
+          import anotheropencc
+          assert anotheropencc.s2hk("冲唔冲凉") == "沖唔沖涼"
+          assert anotheropencc.s2hk("干唔干净") == "乾唔乾淨"
+          assert anotheropencc.hk2s("皇后像後邊等") == "皇后像后边等"
+          print("Wheel smoke test passed!")
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.plat }}
+          path: dist/*.whl
+
+  build-wheels-macos-windows:
+    name: Build wheel (${{ matrix.plat }})
+    needs: check-versions
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+            plat: macosx_11_0_arm64
+            lib_name: libanotheropencc.dylib
+            deploy_target: "11.0"
+            can_test: true
+          - os: macos-14
+            target: x86_64-apple-darwin
+            plat: macosx_10_12_x86_64
+            lib_name: libanotheropencc.dylib
+            deploy_target: "10.12"
+            can_test: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            plat: win_amd64
+            lib_name: anotheropencc.dll
+            deploy_target: ""
+            can_test: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Add Rust target
+        shell: bash
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Build Rust cdylib
+        working-directory: rust
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deploy_target }}
+        run: cargo build --release --lib --target ${{ matrix.target }}
+
+      - name: Stage native library and model into Python package
+        shell: bash
+        run: |
+          cp "rust/target/${{ matrix.target }}/release/${{ matrix.lib_name }}" python/anotheropencc/
+          cp models/anotheropencc.aocc python/anotheropencc/
+
+      - name: Build Python wheel
+        shell: bash
+        env:
+          AOCC_WHEEL_PLAT_NAME: ${{ matrix.plat }}
+        run: |
+          python -m pip install --upgrade pip build setuptools wheel
+          python -m build --wheel --outdir dist python
+
+      - name: Smoke-test built wheel in isolated environment
+        if: matrix.can_test
+        shell: bash
+        run: |
+          python -m venv "${RUNNER_TEMP}/test-venv"
+          if [ -x "${RUNNER_TEMP}/test-venv/bin/python" ]; then
+            VENV_PY="${RUNNER_TEMP}/test-venv/bin/python"
+          else
+            VENV_PY="${RUNNER_TEMP}/test-venv/Scripts/python.exe"
+          fi
+          "$VENV_PY" -m pip install dist/*.whl
+          cd "${RUNNER_TEMP}"
+          "$VENV_PY" -c '
+          import anotheropencc
+          assert anotheropencc.s2hk("冲唔冲凉") == "沖唔沖涼"
+          assert anotheropencc.s2hk("干唔干净") == "乾唔乾淨"
+          assert anotheropencc.hk2s("皇后像後邊等") == "皇后像后边等"
+          print("Wheel smoke test passed!")
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.plat }}
+          path: dist/*.whl
+
+  verify-and-publish-crate:
+    name: Verify & publish Rust crate (crates.io)
+    needs:
+      - check-versions
+      - build-wheels-linux
+      - build-wheels-macos-windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stage bundled model for crate packaging
+        run: |
+          mkdir -p rust/models
+          cp models/anotheropencc.aocc rust/models/anotheropencc.aocc
+
+      - name: Test Rust crate (default and bundled-model features)
+        working-directory: rust
+        run: |
+          cargo test
+          cargo test --features bundled-model
+          cargo package --allow-dirty
+
+      - name: Publish to crates.io
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || !inputs.dry_run)
+        working-directory: rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --allow-dirty
+
+  publish-pypi:
+    name: Publish Python wheels (PyPI)
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || !inputs.dry_run)
+    needs:
+      - build-wheels-linux
+      - build-wheels-macos-windows
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/anotheropencc
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish wheels to PyPI (Trusted Publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  verify-and-publish-npm:
+    name: Verify & publish TypeScript package (npm)
+    needs:
+      - check-versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install devDependencies, build, and test
+        working-directory: ts
+        run: |
+          npm install
+          npm run build
+          npm test
+
+      - name: Stage bundled model and verify npm tarball
+        run: |
+          mkdir -p ts/models
+          cp models/anotheropencc.aocc ts/models/anotheropencc.aocc
+          cd ts
+          npm pack --dry-run
+
+      - name: Publish to npm
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || !inputs.dry_run)
+        working-directory: ts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
+
+  github-release:
+    name: Create GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || !inputs.dry_run)
+    needs:
+      - verify-and-publish-crate
+      - publish-pypi
+      - verify-and-publish-npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub Release with wheels
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.whl
+          generate_release_notes: true

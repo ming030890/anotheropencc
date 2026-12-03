@@ -1,5 +1,9 @@
 # anotheropencc
 
+[![crates.io](https://img.shields.io/crates/v/anotheropencc.svg)](https://crates.io/crates/anotheropencc)
+[![PyPI](https://img.shields.io/pypi/v/anotheropencc.svg)](https://pypi.org/project/anotheropencc/)
+[![npm](https://img.shields.io/npm/v/anotheropencc.svg)](https://www.npmjs.com/package/anotheropencc)
+
 **English** | [繁體中文（香港）](README.zh-HK.md)
 
 **Stop turning correct Cantonese into incorrect Traditional Chinese.**
@@ -61,25 +65,43 @@ I built `anotheropencc` to fix these mistakes without sacrificing speed or requi
 
 ## Quick Start
 
+### Rust
+
 ```bash
-cd rust && RUSTFLAGS="-C target-cpu=native" cargo build --release
-printf "冲唔冲凉\n佢系咪已经 send 咗 email\n" | ./target/release/anotheropencc ../models/anotheropencc.aocc
-printf "乾隆皇帝去過江南，呢間房好乾淨\n" | ./target/release/anotheropencc ../models/anotheropencc.aocc --hk2s
+cargo add anotheropencc --features bundled-model
 ```
+
+```rust
+use anotheropencc::Converter;
+
+let conv = Converter::bundled();
+assert_eq!(conv.s2hk("冲唔冲凉"), "沖唔沖涼");
+assert_eq!(conv.hk2s("乾隆皇帝去過江南，呢間房好乾淨"), "乾隆皇帝去过江南，呢间房好干净");
+```
+
+Or load an external `.aocc` model via zero-copy `mmap` (without embedding the 2.18 MB model in your binary):
 
 ```rust
 use anotheropencc::{Converter, MmapFile};
 
 let mmap = MmapFile::open("models/anotheropencc.aocc")?;
 let conv = Converter::from_bytes(mmap.as_bytes())?;
-assert_eq!(conv.s2hk("冲唔冲凉"), "沖唔沖涼");
-assert_eq!(conv.hk2s("乾隆皇帝去過江南，呢間房好乾淨"), "乾隆皇帝去过江南，呢间房好干净");
 ```
 
-**Python** (zero dependencies via `ctypes`, `20.8M chars/s` `s2hk` / `40.9M chars/s` `hk2s` batch throughput — see [`python/`](python/)):
+CLI (from source):
 
 ```bash
-pip install -e python/
+cd rust && RUSTFLAGS="-C target-cpu=native" cargo build --release
+printf "冲唔冲凉\n佢系咪已经 send 咗 email\n" | ./target/release/anotheropencc ../models/anotheropencc.aocc
+printf "乾隆皇帝去過江南，呢間房好乾淨\n" | ./target/release/anotheropencc ../models/anotheropencc.aocc --hk2s
+```
+
+### Python
+
+Zero dependencies via `ctypes` (pre-built wheels bundle both the native Rust library and `anotheropencc.aocc`; `20.8M chars/s` `s2hk` / `40.9M chars/s` `hk2s` batch throughput — see [`python/`](python/)):
+
+```bash
+pip install anotheropencc
 ```
 
 ```python
@@ -92,13 +114,20 @@ with Converter() as conv:
     conv.convert_jsonl("in.jsonl", "out.jsonl", fields=["text", "response"])
 ```
 
-**TypeScript / JavaScript** (Node.js, Bun, Deno, or Browser — zero dependencies, see [`ts/`](ts/)):
+### TypeScript / JavaScript
+
+Node.js, Bun, Deno, or Browser — zero dependencies, bundles `anotheropencc.aocc` (see [`ts/`](ts/)):
+
+```bash
+npm install anotheropencc
+```
 
 ```ts
 import fs from "node:fs";
-import { AoccConverter } from "./ts/src/index.ts";
+import { AoccConverter } from "anotheropencc";
 
-const conv = AoccConverter.fromBytes(fs.readFileSync("models/anotheropencc.aocc"));
+const modelUrl = new URL(import.meta.resolve("anotheropencc/model"));
+const conv = AoccConverter.fromBytes(fs.readFileSync(modelUrl));
 console.log(conv.s2hk("冲唔冲凉")); // 沖唔沖涼
 console.log(conv.hk2s("乾隆皇帝去過江南，呢間房好乾淨")); // 乾隆皇帝去过江南，呢间房好干净
 ```
