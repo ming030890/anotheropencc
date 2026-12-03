@@ -111,13 +111,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             plat: macosx_11_0_arm64
             lib_name: libanotheropencc.dylib
             deploy_target: "11.0"
             can_test: true
-          - os: macos-14
+          - os: macos-latest
             target: x86_64-apple-darwin
             plat: macosx_10_12_x86_64
             lib_name: libanotheropencc.dylib
